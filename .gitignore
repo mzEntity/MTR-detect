@@ -1,0 +1,36 @@
+# Experiment outputs, logs and local data
+/outputs/
+/checkpoints/
+/cache/
+/.cache/
+/AIGVDBench/
+/AIGVDBench_meta/
+/AIGVDBench_dino/
+*.log
+
+# Model checkpoints and cached DINO features (*.dino.pt)
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+
+# Python bytecode and tool caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+
+# Local environments
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+!.env.sample
+
+# Editor and OS temporary files
+*.swp
+*~
+.DS_Store
