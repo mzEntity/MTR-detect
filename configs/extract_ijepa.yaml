@@ -1,24 +1,24 @@
 extract:
-  video_root: /root/misk1024/AIGVDBench
+  video_root: /root/misk1024/AIGVDBench  # 原始视频根目录，结构为 split/{real,fake}/source/video.ext
   # https://huggingface.co/facebook/ijepa_vith14_1k
-  model_dir: /root/misk1024/models/ijepa_vith14_1k
-  output_dir: /root/disk2048/cache/AIGVDBench-ijepa
-  log_file: /root/workspace/outputs/extract_ijepa/extract_ijepa.log
-  revision: "1"
-  sampling_fps: 8.0  # 固定从视频开头按此 FPS 采样
-  num_frames: 8  # 采样帧数；短视频重复最后一帧
-  resize: 224  # 须为 patch_size=14 的倍数；短边缩放后中心裁剪为同尺寸正方形
+  model_dir: /root/misk1024/models/ijepa_vith14_1k  # 本地 Hugging Face 模型目录，model_type 必须为 ijepa；不自动下载
+  output_dir: /root/disk2048/cache/AIGVDBench-ijepa  # 缓存根目录；模型、采样或预处理改变时应使用新目录
+  log_file: /root/workspace/outputs/extract_ijepa/extract_ijepa.log  # 日志文件路径，追加写入；建议每个实验独立设置
+  revision: "1"  # 数据集版本标识（字符串），参与缓存签名；不是模型版本
+  sampling_fps: 8.0  # 有限正数，可为小数；固定从开头采样，短视频重复末帧
+  num_frames: 8  # 正整数 F，输出 T=F；短视频重复末帧
+  resize: 224  # 正整数，须为 patch_size=14 的倍数；短边缩放后中心裁剪，启用位置编码插值
   # 每帧独立编码、patch 均值池化，默认输出 [8, 1280]。
   # 下游 dataset.root 指向 output_dir，各 split 设置 cache_suffix: .ijepa.pt。
   # model.predictor.dim=1280，model.classifier.input_dim=2560。
   # 修改 num_frames 后同步调整 mask.num_frames、test.num_frames、test.mask_length，
   # 并确保 model.predictor.max_frames 不小于 num_frames。
-  sources:  # null 提取全部来源，[] 跳过此 split
-    train: [real, T2V_Open-Sora]
-    val: [real, T2V_Open-Sora]
-    test: null
-  batch_size: 4
-  num_workers: 4
-  amp: true
-  overwrite: false
-  skip_bad_videos: true
+  sources:  # 各 split 可填来源列表 / null（全部）/ []（跳过）；train/val/test 键必须齐全
+    train: [real, T2V_Open-Sora]  # 可选来源列表 / null（全部来源）/ []（跳过此 split）
+    val: [real, T2V_Open-Sora]  # 可选来源列表 / null（全部来源）/ []（跳过此 split）
+    test: null  # 可选来源列表 / null（全部来源）/ []（跳过此 split）
+  batch_size: 4  # 正整数，每 GPU/进程的视频数，按显存调整
+  num_workers: 4  # 非负整数，每进程 worker 数；0 表示主进程读取
+  amp: true  # 可选 true / false；true 使用 float16 autocast，CPU 必须 false；落盘均为 float32
+  overwrite: false  # 可选 true / false；true 重新提取所选视频，但不能绕过 manifest 兼容性校验
+  skip_bad_videos: true  # 可选 true / false；true 记录并跳过坏视频，false 遇错终止

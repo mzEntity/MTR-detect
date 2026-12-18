@@ -13,7 +13,7 @@ from tqdm import tqdm
 
 from .dataset.AIGVDBench import AIGVDBenchDataset
 from .model.classifier import BinaryClassificationHead, pool_masked_residuals
-from .model.predictor import MaskTemporalPredictor
+from .model.predictor import build_predictor
 from .utils.logging_utils import event_logger
 
 def checkpoint_path(cfg):
@@ -31,7 +31,7 @@ def load_models(path, device):
     model = state["config"]["model"]
     if model["pooling"] != "mean_abs_concat" or model["classifier"]["output_dim"] != 2:
         raise ValueError("Expected mean_abs_concat pooling and two classifier logits")
-    predictor = MaskTemporalPredictor(**model["predictor"])
+    predictor = build_predictor(model["predictor"])
     classifier = BinaryClassificationHead(**model["classifier"])
     predictor.load_state_dict(state["predictor"])
     classifier.load_state_dict(state["classifier"])

@@ -14,7 +14,7 @@ from tqdm import tqdm
 from .dataset.AIGVDBench import AIGVDBenchDataset
 from .model.classifier import BinaryClassificationHead, pool_masked_residuals
 from .model.mask import TemporalMaskSampler
-from .model.predictor import MaskTemporalPredictor
+from .model.predictor import build_predictor
 from .utils.logging_utils import event_logger
 
 
@@ -101,11 +101,14 @@ def train(cfg, device, logger):
         raise ValueError("Training requires mean_abs_concat pooling")
     if model["classifier"]["input_dim"] != 2 * model["predictor"]["dim"] or model["classifier"]["output_dim"] != 2:
         raise ValueError("Classifier dimensions must match pooled residuals and the two labels")
-    if min(options["predictor_epochs"], options["classifier_epochs"]) < 1:
-        raise ValueError("Both stages require at least one epoch")
+    predictor_type = model["predictor"].get("type", "transformer")
+    if options["classifier_epochs"] < 1:
+        raise ValueError("Classifier requires at least one epoch")
+    if predictor_type == "transformer" and options["predictor_epochs"] < 1:
+        raise ValueError("Transformer predictor requires at least one epoch")
     seed = options["seed"]
     torch.manual_seed(seed + rank)
-    predictor = MaskTemporalPredictor(**model["predictor"]).to(device)
+    predictor = build_predictor(model["predictor"]).to(device)
     classifier = BinaryClassificationHead(**model["classifier"]).to(device)
     mask_sampler = TemporalMaskSampler(**cfg["mask"])
     train_rng = torch.Generator(device=device).manual_seed(seed + rank)
@@ -114,8 +117,13 @@ def train(cfg, device, logger):
         output.mkdir(parents=True, exist_ok=True)
 
     epoch = 0
-    total_epochs = options["predictor_epochs"] + options["classifier_epochs"]
-    for stage, module in (("predictor", predictor), ("classifier", classifier)):
+    stages = [("classifier", classifier)]
+    if predictor_type == "transformer":
+        stages.insert(0, ("predictor", predictor))
+    else:
+        logger.info("predictor_type=interpolation: skipping predictor training and validation")
+    total_epochs = sum(options[f"{stage}_epochs"] for stage, _ in stages)
+    for stage, module in stages:
         if stage == "classifier":
             predictor.requires_grad_(False).eval()
         active = DDP(module, device_ids=[device.index]) if world > 1 else module

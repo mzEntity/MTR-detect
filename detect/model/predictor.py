@@ -1,7 +1,58 @@
-"""Reconstruct masked DINO frame features using temporal context."""
+"""Reconstruct masked features with a Transformer or linear interpolation."""
 
 import torch
 from torch import nn
+
+
+class InterpolationPredictor(nn.Module):
+    """Interpolate between visible neighbours, or extrapolate from the nearest pair."""
+
+    def __init__(self, dim):
+        super().__init__()
+        self.dim = dim
+
+    def forward(self, tokens, mask):
+        if tokens.ndim != 3 or tokens.size(-1) != self.dim:
+            raise ValueError(f"Expected tokens [B,T,{self.dim}], got {tuple(tokens.shape)}")
+        if mask.shape != tokens.shape[:2] or mask.dtype != torch.bool:
+            raise ValueError("Expected a boolean mask [B,T] with True at masked frames")
+        if mask.device != tokens.device:
+            raise ValueError("Mask and tokens must be on the same device")
+        batch, frames, dim = tokens.shape
+        if frames == 0:
+            raise ValueError("Expected at least one temporal position")
+        if batch == 0:
+            return tokens.clone()
+        counts = (~mask).sum(dim=1, keepdim=True)
+        if (counts == 0).any():
+            raise ValueError("Interpolation requires at least one visible frame per video")
+
+        positions = torch.arange(frames, device=tokens.device).expand(batch, -1).contiguous()
+        visible = positions.masked_fill(mask, frames).sort(dim=1).values
+        insertion = torch.searchsorted(visible, positions)
+        # Interior: surrounding pair. Edges: first/last two visible positions.
+        # One visible position: both anchors coincide, giving constant extension.
+        left_rank = torch.minimum((insertion - 1).clamp_min(0), (counts - 2).clamp_min(0))
+        right_rank = torch.minimum(left_rank + 1, counts - 1)
+        left = visible.gather(1, left_rank)
+        right = visible.gather(1, right_rank)
+        start = tokens.gather(1, left.unsqueeze(-1).expand(-1, -1, dim))
+        end = tokens.gather(1, right.unsqueeze(-1).expand(-1, -1, dim))
+        weight = ((positions - left).to(tokens.dtype)
+                  / (right - left).clamp_min(1).to(tokens.dtype)).unsqueeze(-1)
+        prediction = start + weight * (end - start)
+        return torch.where(mask.unsqueeze(-1), prediction, tokens)
+
+
+def build_predictor(config):
+    """Missing type preserves compatibility with existing Transformer checkpoints."""
+    options = dict(config)
+    kind = options.pop("type", "transformer")
+    if kind == "transformer":
+        return MaskTemporalPredictor(**options)
+    if kind == "interpolation":
+        return InterpolationPredictor(dim=options["dim"])
+    raise ValueError(f"Unknown predictor type: {kind!r}; choose transformer or interpolation")
 
 
 class MaskTemporalPredictor(nn.Module):

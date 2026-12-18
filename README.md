@@ -1,6 +1,6 @@
 # MTR-detect
 
-基于时序掩码预测残差的 AI-generated video detection。先离线提取视频特征，再用真实视频训练时序预测器，最后冻结预测器，用真实和生成视频的预测残差训练二分类头。
+基于时序掩码预测残差的 AI-generated video detection。先离线提取视频特征，再使用 Transformer 或线性插值/外推预测被遮盖特征，用真实和生成视频的预测残差训练二分类头。Transformer 模式先用真实视频训练预测器；插值模式跳过该阶段。
 
 ```text
 视频 → 冻结的特征编码器 → 缓存 tokens [T, D]
@@ -36,14 +36,16 @@ model.classifier.input_dim           = 2 × D
 model.classifier.output_dim          = 2
 mask.num_frames                      = 训练/验证缓存的 T
 test.num_frames                      = 测试缓存的 T
-model.predictor.max_frames           >= 实际输入的 T
-model.predictor.hidden_dim % nhead   = 0
+model.predictor.max_frames           >= 实际输入的 T（仅 transformer）
+model.predictor.hidden_dim % nhead   = 0（仅 transformer）
 0 < test.mask_length < test.num_frames
 ```
 
+两种预测器都遵守相同的 D、T 和分类头维度约束。插值模式只读取 `type` 和 `dim`，不使用 `hidden_dim`、`num_layers`、`nhead`、`max_frames`、`dropout`。
+
 `classifier.input_dim` 取决于预测器的 **dim**，不是其 **hidden_dim**，也不乘以时序长度 T。时序残差已经在池化时取均值。
 
-例如，I-JEPA 可以使用 `dim=1280, hidden_dim=1024, nhead=8`：预测器自动进行 `1280 → 1024 → 1280` 投影，分类头输入仍是 `2560`。分类头自己的 `hidden_dim=512` 也可以保持不变。
+例如，在 Transformer 模式下，I-JEPA 可以使用 `dim=1280, hidden_dim=1024, nhead=8`：预测器自动进行 `1280 → 1024 → 1280` 投影，分类头输入仍是 `2560`。分类头自己的 `hidden_dim=512` 也可以保持不变。
 
 ### 已提取好 V-JEPA / I-JEPA 后如何配置
 
@@ -53,7 +55,7 @@ model.predictor.hidden_dim % nhead   = 0
 - [config_vjepa.yaml](configs/config_vjepa.yaml)：V-JEPA ViT-L，默认 `[4,1024]`。
 - [config_ijepa.yaml](configs/config_ijepa.yaml)：I-JEPA ViT-H/14，默认 `[8,1280]`。
 
-三份配置已设置对应后缀、维度、掩码长度，并使用 `/root/workspace/outputs/{dinov3,vjepa,ijepa}/` 下各自独立的日志、checkpoint、测试和分析目录。DINOv3 保留原配置中的缓存路径，V-JEPA / I-JEPA 默认使用对应提取配置的输出目录；运行前核对 `dataset.root` 是否与实际缓存位置一致。原 `configs/config.yaml` 已由这三份配置替代；提取 YAML 不能直接用来启动训练。
+三份配置已设置对应后缀、维度、掩码长度，当前默认 `model.predictor.type: interpolation`，并使用 `/root/workspace/outputs/{dinov3,vjepa,ijepa}/interpolation/` 下各自独立的日志、checkpoint、测试和分析目录。DINOv3 保留原配置中的缓存路径，V-JEPA / I-JEPA 默认使用对应提取配置的输出目录；运行前核对 `dataset.root` 是否与实际缓存位置一致。原 `configs/config.yaml` 已由这三份配置替代；提取 YAML 不能直接用来启动训练。
 
 | 需要修改的参数 | V-JEPA ViT-L，F=8 | I-JEPA ViT-H/14，F=8 |
 | --- | --- | --- |
@@ -191,8 +193,8 @@ CONFIG=configs/config_vjepa.yaml bash scripts/analyze.sh
 | 参数 | 作用与约束 |
 | --- | --- |
 | `root` | 特征缓存根目录，不是原始视频目录，也不是单个 split 目录。 |
-| `predictor_train` | 预测器训练数据配置，必须只有真实视频。 |
-| `predictor_val` | 预测器验证数据配置，必须只有真实视频。 |
+| `predictor_train` | Transformer 预测器训练数据配置，必须只有真实视频；插值模式不读取。 |
+| `predictor_val` | Transformer 预测器验证数据配置，必须只有真实视频；插值模式不读取。 |
 | `classifier_train` | 分类头训练数据配置，必须同时包含真实和生成视频。 |
 | `classifier_val` | 分类头验证数据配置，必须同时包含真实和生成视频。 |
 | `test` | 测试数据配置；后续 AUC 分析要求测试输出中同时有真实和生成视频。 |
@@ -211,6 +213,7 @@ CONFIG=configs/config_vjepa.yaml bash scripts/analyze.sh
 
 | 参数 | 作用与依赖 |
 | --- | --- |
+| `type` | `transformer` 或 `interpolation`。当前三份配置默认插值；旧配置/checkpoint 缺少该字段时按 Transformer 处理。 |
 | `dim` | 输入及预测输出维度，必须等于缓存 D。 |
 | `hidden_dim` | Transformer 内部宽度。可以与 D 不同，代码自动增加输入/输出线性投影；与 D 相同时使用 Identity。 |
 | `num_layers` | TransformerEncoder 层数，应为正整数。 |
@@ -218,7 +221,25 @@ CONFIG=configs/config_vjepa.yaml bash scripts/analyze.sh
 | `max_frames` | 可学习位置编码的容量，必须覆盖输入 T；不负责采样、截断或补齐。修改此值会改变 checkpoint 参数形状。 |
 | `dropout` | Transformer dropout 概率，取值范围 `[0,1]`；eval 时关闭。 |
 
-这里的预测器是本仓库训练的时序 Transformer，不是 V-JEPA / I-JEPA 预训练模型内部的 predictor。V-JEPA 提取时设置 `skip_predictor=True`。
+`hidden_dim`、`num_layers`、`nhead`、`max_frames`、`dropout` 仅作用于 `transformer`。这里的预测器独立于 V-JEPA / I-JEPA 预训练模型内部的 predictor；V-JEPA 提取时设置 `skip_predictor=True`。
+
+插值模式使用等间隔的缓存 token 下标作为时间坐标，只读取可见位置的特征：
+
+- 遮盖位置 t 两侧都有可见位置时，选最近的左、右位置 a、b，计算 `x[a] + (t-a)/(b-a) × (x[b]-x[a])`。
+- 只有右侧可见时，用最前面的两个可见位置按同一公式向前外推；只有左侧可见时，用最后两个可见位置向后外推。
+- 只有一个可见位置时，所有遮盖位置使用该特征作常量延拓；全遮盖则报错。
+- 非连续/随机掩码同样支持；可见位置原样返回，不使用被遮盖的真实特征作为锚点。
+
+插值预测器没有可训练参数，不创建预测器优化器、DDP 或预测器训练/验证 DataLoader。只训练分类头，`predictor_epochs` 和 `predictor_lr` 均被忽略，可保留以便切回 Transformer。无需重新提取特征，但更换预测器后必须重新训练分类头。
+
+```yaml
+model:
+  predictor:
+    type: interpolation  # 切回学习式预测器时改成 transformer
+    dim: 1280            # I-JEPA；DINOv3/V-JEPA ViT-L 为 1024
+```
+
+上面是字段示例，不是完整配置。切换模式时同时选择独立的 `train.output_dir`、`test.checkpoint` 及测试/分析路径，避免覆盖其他实验。
 
 ### 4.3 残差池化与分类头 `model`
 
@@ -258,18 +279,20 @@ CONFIG=configs/config_vjepa.yaml bash scripts/analyze.sh
 | --- | --- |
 | `log_file` | rank 0 训练日志路径，追加写入。 |
 | `seed` | 模型初始化、训练采样与掩码随机种子的基础值；不同 rank 使用相应偏移。 |
-| `predictor_epochs` | 预测器阶段 epoch 数，至少 1；仅真实数据，优化遮盖位置的特征 MSE。 |
+| `predictor_epochs` | Transformer 预测器阶段 epoch 数，至少 1；仅真实数据，优化遮盖位置的特征 MSE。插值模式忽略，可设为 0。 |
 | `classifier_epochs` | 分类阶段 epoch 数，至少 1；预测器被冻结，仅优化分类交叉熵。 |
-| `predictor_lr` | 预测器 AdamW 学习率。 |
+| `predictor_lr` | Transformer 预测器 AdamW 学习率；插值模式忽略。 |
 | `classifier_lr` | 分类头 AdamW 学习率。 |
 | `weight_decay` | 两阶段 AdamW 的权重衰减。 |
 | `batch_size` | 每 GPU/进程的视频数，训练和验证共用；满批训练时全局 batch 约为该值乘 GPU 数。 |
 | `num_workers` | 每进程 DataLoader worker 数，训练/验证共用。 |
 | `output_dir` | checkpoint 输出目录，建议每种特征、每组实验独立设置。 |
 
-总训练轮数为两个阶段 epoch 数之和。输出包括 `predictor_best.pt`、`predictor_last.pt`、`classifier_best.pt`、`classifier_last.pt`，best 按各阶段的最低验证 loss 选择，并非按 AUC。
+Transformer 模式总训练轮数为两个阶段 epoch 数之和。输出包括 `predictor_best.pt`、`predictor_last.pt`、`classifier_best.pt`、`classifier_last.pt`，best 按各阶段的最低验证 loss 选择，并非按 AUC。
 
-当前第二阶段沿用第一阶段**最后一轮**预测器，不会自动重新加载 `predictor_best.pt`。分类阶段 checkpoint 包含实际使用的预测器和分类头权重，以及训练配置。当前没有训练断点恢复、学习率调度或训练 AMP 的配置开关；`extract.amp` 只作用于提取。
+Transformer 模式的第二阶段沿用第一阶段**最后一轮**预测器，不会自动重新加载 `predictor_best.pt`。分类阶段 checkpoint 包含实际使用的预测器和分类头权重，以及训练配置。当前没有训练断点恢复、学习率调度或训练 AMP 的配置开关；`extract.amp` 只作用于提取。
+
+插值模式总轮数仅为 `classifier_epochs`，只输出 `classifier_best.pt` 和 `classifier_last.pt`。checkpoint 的配置记录预测器种类，`predictor` 状态字典为空，这是正常情况。测试会按保存的种类恢复插值预测器。
 
 ### 4.6 测试 `test`
 
@@ -280,12 +303,12 @@ CONFIG=configs/config_vjepa.yaml bash scripts/analyze.sh
 | `log_file` | rank 0 测试日志，追加写入。 |
 | `batch_size` | 每 GPU/进程的测试视频数，与训练 batch 可不同。 |
 | `num_workers` | 每测试进程的 DataLoader worker 数。 |
-| `num_frames` | 测试缓存 T，必须与实际特征匹配，且不超过 checkpoint 预测器的位置容量。 |
+| `num_frames` | 测试缓存 T，必须与实际特征匹配，Transformer 模式还要求不超过 checkpoint 预测器的位置容量。 |
 | `mask_length` | 连续遮盖长度 L，整数且 `0 < L < T`。按所有合法起点测试，共 `T-L+1` 个窗口。 |
 
 测试不使用 `mask.strategies`，也不会自动从 `mask_ratio` 计算 L。通常让 L 与训练的 `round(T × mask_ratio)` 一致，但代码不强制相等。V-JEPA 默认 `T=4,L=2` 产生 3 个分数；I-JEPA 默认 `T=8,L=4` 产生 5 个。
 
-**测试模型结构从 checkpoint 内的 `config.model` 读取，不使用当前 YAML 的 `model` 来重建结构。** 测试数据选择及窗口参数仍来自当前 YAML。切换编码器后，需要训练对应的检测器并修改 `test.checkpoint`；即使 D 相同，也不应把 DINO 检测器直接当作 V-JEPA 检测器使用。
+**测试模型结构及预测器种类从 checkpoint 内的 `config.model` 读取，不使用当前 YAML 的 `model` 来重建结构。** 测试数据选择及窗口参数仍来自当前 YAML。切换编码器后，需要训练对应的检测器并修改 `test.checkpoint`；即使 D 相同，也不应把 DINO 检测器直接当作 V-JEPA 检测器使用。
 
 输出列为 `basename,split,source,label,score_<start>_<end>,...`，下标从 0 开始、包含末端。窗口下标对应缓存 token，V-JEPA 下标不是原始视频帧号。代码要求 `(basename, split, source)` 唯一，同一来源不同子目录的同名视频会触发重复身份错误。
 
@@ -306,7 +329,8 @@ CONFIG=configs/config_vjepa.yaml bash scripts/analyze.sh
 | 更换特征编码器/权重 | 新缓存目录；检查 D、T；更新五处后缀、预测器 dim、分类头 input_dim；重新训练；隔离 checkpoint、测试及分析路径。 |
 | 修改提取帧数 F | 重新提取；按编码器计算 T；更新 `mask.num_frames`、`test.num_frames`，检查 `max_frames`、mask 比例和测试长度。 |
 | 修改提取 FPS / resize / AMP / 数据版本 | 新缓存目录并重新提取；检查模型尺寸约束。即使形状不变，也应使用匹配该特征设置训练的检测器。 |
-| 修改 `predictor.hidden_dim` | 检查能被 nhead 整除；重训检测器。不需要重提特征，也不需要因此修改分类头 input_dim。 |
+| 切换 `predictor.type` | 无需重提特征；重新训练检测器，隔离输出路径并选择对应 checkpoint。仅改测试 YAML 的 type 不会改变旧 checkpoint 的预测器。 |
+| 修改 `predictor.hidden_dim`（仅 Transformer） | 检查能被 nhead 整除；重训检测器。不需要重提特征，也不需要因此修改分类头 input_dim。 |
 | 修改预测器层数/头数/位置容量或分类头结构 | 重新训练相应模型；修改当前 YAML 不会改变旧 checkpoint 的结构。 |
 | 修改训练输出目录 | 同步 `test.checkpoint`，检查各阶段日志和结果路径。 |
 | 修改测试输出目录 | 同步 `analyze.csv`，避免分析到旧实验结果。 |

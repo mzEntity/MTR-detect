@@ -1,23 +1,23 @@
 extract:
-  video_root: /root/misk1024/AIGVDBench
+  video_root: /root/misk1024/AIGVDBench  # 原始视频根目录，结构为 split/{real,fake}/source/video.ext
   # https://huggingface.co/facebook/vjepa2-vitl-fpc64-256
-  model_dir: /root/misk1024/models/vjepa2-vitl-fpc64-256
-  output_dir: /root/disk2048/cache/AIGVDBench-vjepa
-  log_file: /root/workspace/outputs/extract_vjepa/extract_vjepa.log
-  revision: "1"
-  sampling_fps: 8.0  # 固定从视频开头按此 FPS 采样
-  num_frames: 8  # 输入帧数，须为 2 的倍数；空间池化后输出 num_frames/2 个 token
-  resize: 256  # 须为 16 的倍数；短边缩放后中心裁剪为同尺寸正方形
+  model_dir: /root/misk1024/models/vjepa2-vitl-fpc64-256  # 本地 Hugging Face 模型目录，model_type 必须为 vjepa2；不自动下载
+  output_dir: /root/disk2048/cache/AIGVDBench-vjepa  # 缓存根目录；模型、采样或预处理改变时应使用新目录
+  log_file: /root/workspace/outputs/extract_vjepa/extract_vjepa.log  # 日志文件路径，追加写入；建议每个实验独立设置
+  revision: "1"  # 数据集版本标识（字符串），参与缓存签名；不是模型版本
+  sampling_fps: 8.0  # 有限正数，可为小数；固定从开头采样，短视频重复末帧
+  num_frames: 8  # 正整数 F，须为 tubelet_size=2 的倍数；输出 T=F/2
+  resize: 256  # 正整数，须为 patch_size=16 的倍数；短边缩放后中心裁剪
   # 默认输出 [4, 1024]。模型预训练使用 64 帧，此处沿用现有实验的 8 帧采样。
   # 下游 model.predictor.dim 设置为 1024，model.classifier.input_dim 设置为 2048。
   # 下游 dataset 各 split 设置 cache_suffix: .vjepa.pt，并按输出 token 数调整
   # mask.num_frames、test.num_frames、test.mask_length 及 predictor.max_frames。
-  sources:  # null 提取全部来源，[] 跳过此 split
-    train: [real, T2V_Open-Sora]
-    val: [real, T2V_Open-Sora]
-    test: null
-  batch_size: 4
-  num_workers: 4
-  amp: true
-  overwrite: false
-  skip_bad_videos: true
+  sources:  # 各 split 可填来源列表 / null（全部）/ []（跳过）；train/val/test 键必须齐全
+    train: [real, T2V_Open-Sora]  # 可选来源列表 / null（全部来源）/ []（跳过此 split）
+    val: [real, T2V_Open-Sora]  # 可选来源列表 / null（全部来源）/ []（跳过此 split）
+    test: null  # 可选来源列表 / null（全部来源）/ []（跳过此 split）
+  batch_size: 4  # 正整数，每 GPU/进程的视频数，按显存调整
+  num_workers: 4  # 非负整数，每进程 worker 数；0 表示主进程读取
+  amp: true  # 可选 true / false；true 使用 float16 autocast，CPU 必须 false；落盘均为 float32
+  overwrite: false  # 可选 true / false；true 重新提取所选视频，但不能绕过 manifest 兼容性校验
+  skip_bad_videos: true  # 可选 true / false；true 记录并跳过坏视频，false 遇错终止

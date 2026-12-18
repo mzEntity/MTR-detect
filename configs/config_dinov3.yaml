@@ -1,71 +1,83 @@
 # dinov3: tokens [8, 1024], classifier input 2048
 dataset:
-  root: /root/misk1024/cache/dino_features_shortside_center_crop224
+  root: /root/misk1024/cache/dino_features_shortside_center_crop224  # 缓存根目录；使用实际路径，不能指向原始视频目录
   predictor_train:
-    split: train
-    sources: [real]
-    cache_suffix: .dino.pt
+    split: train  # 可选 train / val / test，读取对应 split 目录
+    sources: [real]  # 来源目录名列表或 null（全部）；仅 transformer 读取，必须只包含真实视频
+    cache_suffix: .dino.pt  # 可选 .dino.pt / .ijepa.pt / .vjepa.pt，须匹配缓存文件
   classifier_train:
-    split: train
-    sources: [real, T2V_Open-Sora]
-    cache_suffix: .dino.pt
+    split: train  # 可选 train / val / test，读取对应 split 目录
+    sources: [real, T2V_Open-Sora]  # 来源目录名列表或 null（全部）；必须同时包含 real 和 fake；[] 无效
+    cache_suffix: .dino.pt  # 可选 .dino.pt / .ijepa.pt / .vjepa.pt，须匹配缓存文件
   predictor_val:
-    split: val
-    sources: [real]
-    cache_suffix: .dino.pt
+    split: val  # 可选 train / val / test，读取对应 split 目录
+    sources: [real]  # 来源目录名列表或 null（全部）；仅 transformer 读取，必须只包含真实视频
+    cache_suffix: .dino.pt  # 可选 .dino.pt / .ijepa.pt / .vjepa.pt，须匹配缓存文件
   classifier_val:
-    split: val
-    sources: [real, T2V_Open-Sora]
-    cache_suffix: .dino.pt
+    split: val  # 可选 train / val / test，读取对应 split 目录
+    sources: [real, T2V_Open-Sora]  # 来源目录名列表或 null（全部）；必须同时包含 real 和 fake；[] 无效
+    cache_suffix: .dino.pt  # 可选 .dino.pt / .ijepa.pt / .vjepa.pt，须匹配缓存文件
   test:
-    split: test
-    sources: null  # 显式选择全部来源
-    cache_suffix: .dino.pt
+    split: test  # 可选 train / val / test，读取对应 split 目录
+    sources: null  # 来源目录名列表或 null（全部）；AUC 分析需真实和生成视频，[] 无效
+    cache_suffix: .dino.pt  # 可选 .dino.pt / .ijepa.pt / .vjepa.pt，须匹配缓存文件
 
 model:
   predictor:
-    dim: 1024
-    hidden_dim: 1024
-    num_layers: 4
-    nhead: 8
-    max_frames: 16
-    dropout: 0.1
-  pooling: mean_abs_concat
+    type: interpolation  # 可选 transformer（学习式）/ interpolation（线性插值与外推，跳过预测器训练）
+    dim: 1024  # 正整数，必须等于缓存 D；当前 DINOv3/V-JEPA-L=1024，I-JEPA-H=1280
+    hidden_dim: 1024  # 仅 transformer：正整数，须被 nhead 整除，可与 dim 不同
+    num_layers: 4  # 仅 transformer：正整数，Transformer 层数
+    nhead: 8  # 仅 transformer：正整数，须整除 hidden_dim
+    max_frames: 16  # 仅 transformer：正整数，须 >= 缓存时序长度 T
+    dropout: 0.1  # 仅 transformer：概率 [0,1]；0 表示禁用 dropout
+  pooling: mean_abs_concat  # 当前唯一可选值 mean_abs_concat：拼接有符号残差均值和绝对残差均值
   classifier:
-    input_dim: 2048  # 有符号残差均值和绝对残差均值拼接，维度为 2D
-    hidden_dim: 512
-    dropout: 0.1
-    output_dim: 2  # real, fake
+    input_dim: 2048  # 必须为 2 × predictor.dim，与 predictor.hidden_dim 无关
+    hidden_dim: 512  # 正整数，分类 MLP 中间层宽度，可独立调整
+    dropout: 0.1  # 概率 [0,1]；0 表示禁用 dropout
+    output_dim: 2  # 固定为 2，类别顺序 [real, fake]
 
 mask:
-  num_frames: 8
+  num_frames: 8  # 整数 >= 2，必须等于缓存 T；DINO/I-JEPA 为 F，V-JEPA 为 F/2
+  # name 可选：edge_block / middle_block / block / random / uniform_random
+  # weight：有限非负数，0 禁用；总和须 > 0，自动归一化为采样概率
+  # mask_ratio：(0,1)，K=round(T*mask_ratio) 须满足 1 <= K < T
+  # edge_block：额外必填 side=start / end / both；both 表示随机选择一端
+  # middle_block：内部连续块，两侧保留可见位置，K <= T-2；无额外字段
+  # block：任意位置连续块；random：随机 K 个位置；均无额外字段
+  # uniform_random：额外必填 base_size，正整数且同时整除 T 和 K；1 为单点随机
+  # 每项只允许 name、weight、mask_ratio 及该策略所需的额外字段
+  # 其他策略示例（取消注释才启用；不要给 block/random 添加 side/base_size）：
+  # - {name: block, weight: 1, mask_ratio: 0.5}
+  # - {name: random, weight: 1, mask_ratio: 0.5}
   strategies:
     - {name: edge_block, weight: 2, mask_ratio: 0.5, side: both}
     - {name: middle_block, weight: 3, mask_ratio: 0.5}
     - {name: uniform_random, weight: 0, mask_ratio: 0.5, base_size: 1}
 
 train:
-  log_file: /root/workspace/outputs/dinov3/logs/train.log
-  seed: 42
-  predictor_epochs: 3
-  classifier_epochs: 3
-  predictor_lr: 0.0001
-  classifier_lr: 0.001
-  weight_decay: 0.0001
-  batch_size: 8  # 每张 GPU
-  num_workers: 4  # 每个训练进程
-  output_dir: /root/workspace/outputs/dinov3/checkpoints
+  log_file: /root/workspace/outputs/dinov3/interpolation/logs/train.log  # 日志文件路径，追加写入；建议每个实验独立设置
+  seed: 42  # 整数随机种子；固定种子用于复现实验
+  predictor_epochs: 3  # 仅 transformer：整数 >= 1；interpolation 忽略，可设为 0
+  classifier_epochs: 3  # 整数 >= 1；interpolation 模式仅运行这些 epoch
+  predictor_lr: 0.0001  # 仅 transformer：非负学习率，0 表示不更新参数；interpolation 忽略
+  classifier_lr: 0.001  # 非负学习率，0 表示不更新参数；正常训练应 > 0
+  weight_decay: 0.0001  # 非负数；0 表示禁用 AdamW 权重衰减
+  batch_size: 8  # 正整数，每 GPU/进程的视频数，按显存调整
+  num_workers: 4  # 非负整数，每进程 worker 数；0 表示主进程读取
+  output_dir: /root/workspace/outputs/dinov3/interpolation/checkpoints  # checkpoint 目录；切换预测器种类时使用独立实验目录
 
 test:
-  checkpoint: /root/workspace/outputs/dinov3/checkpoints/classifier_best.pt
-  output_dir: /root/workspace/outputs/dinov3/test
-  log_file: /root/workspace/outputs/dinov3/logs/test.log
-  batch_size: 8  # 每张 GPU
-  num_workers: 4
-  num_frames: 8
-  mask_length: 4
+  checkpoint: /root/workspace/outputs/dinov3/interpolation/checkpoints/classifier_best.pt  # 可选对应实验 classifier_best.pt / classifier_last.pt；模型种类从该文件读取
+  output_dir: /root/workspace/outputs/dinov3/interpolation/test  # 测试结果目录，写入 scores.csv
+  log_file: /root/workspace/outputs/dinov3/interpolation/logs/test.log  # 日志文件路径，追加写入；建议每个实验独立设置
+  batch_size: 8  # 正整数，每 GPU/进程的视频数，按显存调整
+  num_workers: 4  # 非负整数，每进程 worker 数；0 表示主进程读取
+  num_frames: 8  # 正整数，必须等于测试缓存 T；transformer 还须 <= checkpoint 的 max_frames
+  mask_length: 4  # 整数，0 < mask_length < num_frames；枚举全部连续窗口，不使用 mask.strategies
 
 analyze:
-  csv: /root/workspace/outputs/dinov3/test/scores.csv
-  output_dir: /root/workspace/outputs/dinov3/analyze
-  log_file: /root/workspace/outputs/dinov3/logs/analyze.log
+  csv: /root/workspace/outputs/dinov3/interpolation/test/scores.csv  # 须指向对应 test.output_dir/scores.csv
+  output_dir: /root/workspace/outputs/dinov3/interpolation/analyze  # 分析结果目录，写入 per_source.csv
+  log_file: /root/workspace/outputs/dinov3/interpolation/logs/analyze.log  # 日志文件路径，追加写入；建议每个实验独立设置
