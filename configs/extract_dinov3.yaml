@@ -1,8 +1,8 @@
 extract:
   video_root: /root/misk1024/AIGVDBench
   model_dir: /root/misk1024/models/dinov3
-  output_dir: /mnt/DataServer/MengzhanData/AIGVDBench_dino/AIGVDBench-headfixedfps8-shortsizecentercrop-224x224-dinov3
-  log_file: outputs/logs/extract_dinov3.log
+  output_dir: /root/disk2048/cache/AIGVDBench-dinov3
+  log_file: /root/workspace/outputs/extract_dinov3/extract_dinov3.log
   revision: "1"
   sources:  # null 提取全部来源，[] 跳过此 split
     train: [real, T2V_Open-Sora]

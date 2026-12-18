@@ -1,5 +1,6 @@
 dataset:
-  root: /mnt/DataServer/MengzhanData/AIGVDBench_dino/AIGVDBench-headfixedfps8-shortsizecentercrop-224x224-dinov3
+  # root: /mnt/DataServer/MengzhanData/AIGVDBench_dino/AIGVDBench-headfixedfps8-shortsizecentercrop-224x224-dinov3
+  root: /root/misk1024/cache/dino_features_shortside_center_crop224
   predictor_train:
     split: train
     sources: [real]
@@ -39,7 +40,8 @@ mask:
     - {name: uniform_random, weight: 0, mask_ratio: 0.5, base_size: 1}
 
 train:
-  log_file: /mnt/DataServer/MengzhanData/outputs/base/logs/train.log
+  # log_file: /mnt/DataServer/MengzhanData/outputs/base/logs/train.log
+  log_file: /root/workspace/outputs/base/logs/train.log
   seed: 42
   predictor_epochs: 3
   classifier_epochs: 3
@@ -48,18 +50,25 @@ train:
   weight_decay: 0.0001
   batch_size: 8  # 每张 GPU
   num_workers: 4  # 每个训练进程
-  output_dir: /mnt/DataServer/MengzhanData/outputs/base/checkpoints
+  # output_dir: /mnt/DataServer/MengzhanData/outputs/base/checkpoints
+  output_dir: /root/workspace/outputs/base/checkpoints
 
 test:
-  checkpoint: /mnt/DataServer/MengzhanData/outputs/base/checkpoints/classifier_best.pt
-  output_dir: /mnt/DataServer/MengzhanData/outputs/base/test
-  log_file: /mnt/DataServer/MengzhanData/outputs/base/logs/test.log
+  # checkpoint: /mnt/DataServer/MengzhanData/outputs/base/checkpoints/classifier_best.pt
+  # output_dir: /mnt/DataServer/MengzhanData/outputs/base/test
+  # log_file: /mnt/DataServer/MengzhanData/outputs/base/logs/test.log
+  checkpoint: /root/workspace/outputs/base/checkpoints/classifier_best.pt
+  output_dir: /root/workspace/outputs/base/test
+  log_file: /root/workspace/outputs/base/logs/test.log
   batch_size: 8  # 每张 GPU
   num_workers: 4
   num_frames: 8
   mask_length: 4
 
 analyze:
-  csv: /mnt/DataServer/MengzhanData/outputs/base/test/scores.csv
-  output_dir: outputs/base/analyze
-  log_file: outputs/base/logs/analyze.log
+  # csv: /mnt/DataServer/MengzhanData/outputs/base/test/scores.csv
+  # output_dir: outputs/base/analyze
+  # log_file: outputs/base/logs/analyze.log
+  csv: /root/workspace/outputs/base/test/scores.csv
+  output_dir: /root/workspace/outputs/base/analyze
+  log_file: /root/workspace/outputs/base/logs/analyze.log
