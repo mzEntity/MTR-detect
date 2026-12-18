@@ -14,7 +14,9 @@ from .cached import SPLITS
 
 
 class AIGVDBenchVideoDataset(Dataset):
-    def __init__(self, root, split, sources):
+    def __init__(self, root, split, sources, *, sampling_fps, num_frames, resize):
+        self.sampling_fps = sampling_fps
+        self.num_frames = num_frames
         self.root = Path(root).expanduser()
         if split not in SPLITS:
             raise ValueError(f"Unknown split: {split}")
@@ -41,8 +43,8 @@ class AIGVDBenchVideoDataset(Dataset):
         if not self.paths:
             raise ValueError(f"No matching videos in {directory}")
         self.transform = transforms.Compose([
-            transforms.ToTensor(), transforms.Resize(224, antialias=True),
-            transforms.CenterCrop(224),
+            transforms.ToTensor(), transforms.Resize(resize, antialias=True),
+            transforms.CenterCrop(resize),
             transforms.Normalize((0.485, 0.456, 0.406), (0.229, 0.224, 0.225)),
         ])
 
@@ -57,7 +59,8 @@ class AIGVDBenchVideoDataset(Dataset):
                 count = reader.count_frames()
                 if not math.isfinite(fps) or fps <= 0 or count < 1:
                     raise ValueError(f"Invalid frame metadata: fps={fps}, num_frames={count}")
-                indices = [min(count - 1, round(i * fps / 8)) for i in range(8)]
+                indices = [min(count - 1, round(i * fps / self.sampling_fps))
+                           for i in range(self.num_frames)]
                 decoded = {i: self.transform(Image.fromarray(reader.get_data(i)).convert("RGB"))
                            for i in sorted(set(indices))}
             frames = torch.stack([decoded[i] for i in indices])

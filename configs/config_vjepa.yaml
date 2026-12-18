@@ -1,0 +1,71 @@
+# vjepa: tokens [4, 1024], classifier input 2048
+dataset:
+  root: /root/disk2048/cache/AIGVDBench-vjepa
+  predictor_train:
+    split: train
+    sources: [real]
+    cache_suffix: .vjepa.pt
+  classifier_train:
+    split: train
+    sources: [real, T2V_Open-Sora]
+    cache_suffix: .vjepa.pt
+  predictor_val:
+    split: val
+    sources: [real]
+    cache_suffix: .vjepa.pt
+  classifier_val:
+    split: val
+    sources: [real, T2V_Open-Sora]
+    cache_suffix: .vjepa.pt
+  test:
+    split: test
+    sources: null  # 显式选择全部来源
+    cache_suffix: .vjepa.pt
+
+model:
+  predictor:
+    dim: 1024
+    hidden_dim: 1024
+    num_layers: 4
+    nhead: 8
+    max_frames: 16
+    dropout: 0.1
+  pooling: mean_abs_concat
+  classifier:
+    input_dim: 2048  # 有符号残差均值和绝对残差均值拼接，维度为 2D
+    hidden_dim: 512
+    dropout: 0.1
+    output_dim: 2  # real, fake
+
+mask:
+  num_frames: 4
+  strategies:
+    - {name: edge_block, weight: 2, mask_ratio: 0.5, side: both}
+    - {name: middle_block, weight: 3, mask_ratio: 0.5}
+    - {name: uniform_random, weight: 0, mask_ratio: 0.5, base_size: 1}
+
+train:
+  log_file: /root/workspace/outputs/vjepa/logs/train.log
+  seed: 42
+  predictor_epochs: 3
+  classifier_epochs: 3
+  predictor_lr: 0.0001
+  classifier_lr: 0.001
+  weight_decay: 0.0001
+  batch_size: 8  # 每张 GPU
+  num_workers: 4  # 每个训练进程
+  output_dir: /root/workspace/outputs/vjepa/checkpoints
+
+test:
+  checkpoint: /root/workspace/outputs/vjepa/checkpoints/classifier_best.pt
+  output_dir: /root/workspace/outputs/vjepa/test
+  log_file: /root/workspace/outputs/vjepa/logs/test.log
+  batch_size: 8  # 每张 GPU
+  num_workers: 4
+  num_frames: 4
+  mask_length: 2
+
+analyze:
+  csv: /root/workspace/outputs/vjepa/test/scores.csv
+  output_dir: /root/workspace/outputs/vjepa/analyze
+  log_file: /root/workspace/outputs/vjepa/logs/analyze.log

@@ -1,0 +1,24 @@
+extract:
+  video_root: /root/misk1024/AIGVDBench
+  # https://huggingface.co/facebook/ijepa_vith14_1k
+  model_dir: /root/misk1024/models/ijepa_vith14_1k
+  output_dir: /root/disk2048/cache/AIGVDBench-ijepa
+  log_file: /root/workspace/outputs/extract_ijepa/extract_ijepa.log
+  revision: "1"
+  sampling_fps: 8.0  # 固定从视频开头按此 FPS 采样
+  num_frames: 8  # 采样帧数；短视频重复最后一帧
+  resize: 224  # 须为 patch_size=14 的倍数；短边缩放后中心裁剪为同尺寸正方形
+  # 每帧独立编码、patch 均值池化，默认输出 [8, 1280]。
+  # 下游 dataset.root 指向 output_dir，各 split 设置 cache_suffix: .ijepa.pt。
+  # model.predictor.dim=1280，model.classifier.input_dim=2560。
+  # 修改 num_frames 后同步调整 mask.num_frames、test.num_frames、test.mask_length，
+  # 并确保 model.predictor.max_frames 不小于 num_frames。
+  sources:  # null 提取全部来源，[] 跳过此 split
+    train: [real, T2V_Open-Sora]
+    val: [real, T2V_Open-Sora]
+    test: null
+  batch_size: 4
+  num_workers: 4
+  amp: true
+  overwrite: false
+  skip_bad_videos: true

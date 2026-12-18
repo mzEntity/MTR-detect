@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 GPUS="${GPUS:-0,1,2,3}"
-export CONFIG="${CONFIG:-configs/config.yaml}"
+export CONFIG="${CONFIG:-configs/config_dinov3.yaml}"
 if [[ ! "$GPUS" =~ ^[0-9]+(,[0-9]+)*$ ]]; then
     echo "GPUS must be a comma-separated list of GPU IDs, e.g. 0,2" >&2
     exit 2

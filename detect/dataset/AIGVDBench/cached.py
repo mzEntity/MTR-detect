@@ -1,4 +1,4 @@
-"""Load per-video DINO features from the AIGVDBench cache."""
+"""Load per-video DINO, V-JEPA or I-JEPA features from the AIGVDBench cache."""
 
 from collections import Counter
 from pathlib import Path
@@ -12,9 +12,12 @@ SPLITS = ("train", "val", "test")
 
 
 class AIGVDBenchDataset(Dataset):
-    """Index split/{real,fake}/source/video.ext.dino.pt and load tokens on demand."""
+    """Index split/{real,fake}/source/video.ext{cache_suffix} and load tokens on demand."""
 
-    def __init__(self, split, sources, root):
+    def __init__(self, split, sources, root, cache_suffix=CACHE_SUFFIX):
+        if cache_suffix not in {".dino.pt", ".vjepa.pt", ".ijepa.pt"}:
+            raise ValueError(f"Unsupported feature cache suffix: {cache_suffix}")
+        self.cache_suffix = cache_suffix
         if split not in SPLITS:
             raise ValueError(f"Unknown split {split!r}. Choose from {SPLITS}.")
         self.root = Path(root)
@@ -41,7 +44,7 @@ class AIGVDBenchDataset(Dataset):
                 available.add(source)
                 if requested is not None and source not in requested:
                     continue
-                paths = sorted(source_dir.rglob(f"*{CACHE_SUFFIX}"))
+                paths = sorted(source_dir.rglob(f"*{self.cache_suffix}"))
                 if paths:
                     self.paths.extend(paths)
                     self.source_counts[source] += len(paths)
@@ -54,7 +57,7 @@ class AIGVDBenchDataset(Dataset):
                 f"Source directories: {sorted(available)}"
             )
         if not self.paths:
-            raise ValueError(f"No matching *{CACHE_SUFFIX} files in {split_dir}")
+            raise ValueError(f"No matching *{self.cache_suffix} files in {split_dir}")
         self.paths.sort()
 
     def __len__(self):
@@ -64,7 +67,7 @@ class AIGVDBenchDataset(Dataset):
         path = self.paths[index]
         relative = path.relative_to(self.root)
         split, category, source = relative.parts[:3]
-        video = relative.as_posix().removesuffix(CACHE_SUFFIX)
+        video = relative.as_posix().removesuffix(self.cache_suffix)
         label = int(category == "fake")
         uid = Path(video).with_suffix("").as_posix()
         try:
@@ -84,7 +87,7 @@ class AIGVDBenchDataset(Dataset):
                 fps=float(entry["fps"]), num_frames=int(entry["num_frames"]),
             )
         except Exception as exc:
-            raise RuntimeError(f"Invalid DINO cache file {path}: {exc}") from exc
+            raise RuntimeError(f"Invalid feature cache file {path}: {exc}") from exc
 
 
 if __name__ == "__main__":

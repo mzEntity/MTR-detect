@@ -1,0 +1,23 @@
+extract:
+  video_root: /root/misk1024/AIGVDBench
+  # https://huggingface.co/facebook/vjepa2-vitl-fpc64-256
+  model_dir: /root/misk1024/models/vjepa2-vitl-fpc64-256
+  output_dir: /root/disk2048/cache/AIGVDBench-vjepa
+  log_file: /root/workspace/outputs/extract_vjepa/extract_vjepa.log
+  revision: "1"
+  sampling_fps: 8.0  # 固定从视频开头按此 FPS 采样
+  num_frames: 8  # 输入帧数，须为 2 的倍数；空间池化后输出 num_frames/2 个 token
+  resize: 256  # 须为 16 的倍数；短边缩放后中心裁剪为同尺寸正方形
+  # 默认输出 [4, 1024]。模型预训练使用 64 帧，此处沿用现有实验的 8 帧采样。
+  # 下游 model.predictor.dim 设置为 1024，model.classifier.input_dim 设置为 2048。
+  # 下游 dataset 各 split 设置 cache_suffix: .vjepa.pt，并按输出 token 数调整
+  # mask.num_frames、test.num_frames、test.mask_length 及 predictor.max_frames。
+  sources:  # null 提取全部来源，[] 跳过此 split
+    train: [real, T2V_Open-Sora]
+    val: [real, T2V_Open-Sora]
+    test: null
+  batch_size: 4
+  num_workers: 4
+  amp: true
+  overwrite: false
+  skip_bad_videos: true

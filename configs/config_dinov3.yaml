@@ -1,21 +1,26 @@
+# dinov3: tokens [8, 1024], classifier input 2048
 dataset:
-  # root: /mnt/DataServer/MengzhanData/AIGVDBench_dino/AIGVDBench-headfixedfps8-shortsizecentercrop-224x224-dinov3
   root: /root/misk1024/cache/dino_features_shortside_center_crop224
   predictor_train:
     split: train
     sources: [real]
+    cache_suffix: .dino.pt
   classifier_train:
     split: train
     sources: [real, T2V_Open-Sora]
+    cache_suffix: .dino.pt
   predictor_val:
     split: val
     sources: [real]
+    cache_suffix: .dino.pt
   classifier_val:
     split: val
     sources: [real, T2V_Open-Sora]
+    cache_suffix: .dino.pt
   test:
     split: test
     sources: null  # 显式选择全部来源
+    cache_suffix: .dino.pt
 
 model:
   predictor:
@@ -40,8 +45,7 @@ mask:
     - {name: uniform_random, weight: 0, mask_ratio: 0.5, base_size: 1}
 
 train:
-  # log_file: /mnt/DataServer/MengzhanData/outputs/base/logs/train.log
-  log_file: /root/workspace/outputs/base/logs/train.log
+  log_file: /root/workspace/outputs/dinov3/logs/train.log
   seed: 42
   predictor_epochs: 3
   classifier_epochs: 3
@@ -50,25 +54,18 @@ train:
   weight_decay: 0.0001
   batch_size: 8  # 每张 GPU
   num_workers: 4  # 每个训练进程
-  # output_dir: /mnt/DataServer/MengzhanData/outputs/base/checkpoints
-  output_dir: /root/workspace/outputs/base/checkpoints
+  output_dir: /root/workspace/outputs/dinov3/checkpoints
 
 test:
-  # checkpoint: /mnt/DataServer/MengzhanData/outputs/base/checkpoints/classifier_best.pt
-  # output_dir: /mnt/DataServer/MengzhanData/outputs/base/test
-  # log_file: /mnt/DataServer/MengzhanData/outputs/base/logs/test.log
-  checkpoint: /root/workspace/outputs/base/checkpoints/classifier_best.pt
-  output_dir: /root/workspace/outputs/base/test
-  log_file: /root/workspace/outputs/base/logs/test.log
+  checkpoint: /root/workspace/outputs/dinov3/checkpoints/classifier_best.pt
+  output_dir: /root/workspace/outputs/dinov3/test
+  log_file: /root/workspace/outputs/dinov3/logs/test.log
   batch_size: 8  # 每张 GPU
   num_workers: 4
   num_frames: 8
   mask_length: 4
 
 analyze:
-  # csv: /mnt/DataServer/MengzhanData/outputs/base/test/scores.csv
-  # output_dir: outputs/base/analyze
-  # log_file: outputs/base/logs/analyze.log
-  csv: /root/workspace/outputs/base/test/scores.csv
-  output_dir: /root/workspace/outputs/base/analyze
-  log_file: /root/workspace/outputs/base/logs/analyze.log
+  csv: /root/workspace/outputs/dinov3/test/scores.csv
+  output_dir: /root/workspace/outputs/dinov3/analyze
+  log_file: /root/workspace/outputs/dinov3/logs/analyze.log

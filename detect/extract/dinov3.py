@@ -3,6 +3,7 @@
 import fcntl
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -41,6 +42,13 @@ def sha256(path):
 
 
 def prepare_cache(options, root, model_dir, use_amp):
+    for key in ("num_frames", "resize"):
+        if type(options[key]) is not int or options[key] < 1:
+            raise ValueError(f"extract.{key} must be a positive integer")
+    sampling_fps = options["sampling_fps"]
+    if (type(sampling_fps) not in (int, float)
+            or not math.isfinite(sampling_fps) or sampling_fps <= 0):
+        raise ValueError("extract.sampling_fps must be a finite positive number")
     config_path = model_dir / "config.json"
     model_config = json.loads(config_path.read_text())
     if model_config["model_type"] != "dinov3_vit":
@@ -51,7 +59,8 @@ def prepare_cache(options, root, model_dir, use_amp):
     model = dict(backend="huggingface", config_sha256=sha256(config_path),
                  weights=[dict(name=name, sha256=sha256(model_dir / name)) for name in names])
     spec = dict(version=1, model=model, feature="normalized_cls", dim=model_config["hidden_size"],
-                num_frames=8, resize=224, frame_sampling="head_fixed_fps", sampling_fps=8.0,
+                num_frames=options["num_frames"], resize=options["resize"],
+                frame_sampling="head_fixed_fps", sampling_fps=float(sampling_fps),
                 short_video="repeat_last", resolution_strategy="shorter_side_center_crop",
                 preprocessing="jepa_rgb_shorter_side_center_crop_antialias_imagenet_v1",
                 amp=use_amp, amp_dtype="float16" if use_amp else None,
@@ -70,14 +79,14 @@ def prepare_cache(options, root, model_dir, use_amp):
     return signature, spec["dim"]
 
 
-def validate_cached(path, relative, signature, dim):
+def validate_cached(path, relative, signature, dim, num_frames):
     payload = torch.load(path, map_location="cpu", weights_only=True)
     entry, tokens = payload["entry"], payload["tokens"]
     expected = dict(video=relative.as_posix(), id=relative.with_suffix("").as_posix(),
                     source=relative.parts[2], label=int(relative.parts[1] == "fake"))
     if (payload["signature"] != signature or any(entry[k] != v for k, v in expected.items())
             or not entry["fps"] > 0 or not entry["num_frames"] > 0
-            or tokens.shape != (8, dim) or tokens.dtype != torch.float32 or not tokens.isfinite().all()):
+            or tokens.shape != (num_frames, dim) or tokens.dtype != torch.float32 or not tokens.isfinite().all()):
         raise ValueError(f"Invalid cached DINO features: {path}")
 
 
@@ -101,7 +110,7 @@ def extract(cfg, device, rank, world, logger):
         inputs = torch.stack(frames).flatten(0, 1).to(device)
         with torch.autocast(device.type, dtype=torch.float16, enabled=use_amp):
             cls = model(pixel_values=inputs).last_hidden_state[:, 0]
-        return cls.float().reshape(len(frames), 8, dim).cpu()
+        return cls.float().reshape(len(frames), options["num_frames"], dim).cpu()
 
     splits = options["sources"]
     if set(splits) != {"train", "val", "test"}:
@@ -109,14 +118,18 @@ def extract(cfg, device, rank, world, logger):
     for split, sources in splits.items():
         if sources == []:
             continue
-        dataset = AIGVDBenchVideoDataset(options["video_root"], split, sources)
+        dataset = AIGVDBenchVideoDataset(
+            options["video_root"], split, sources,
+            sampling_fps=options["sampling_fps"], num_frames=options["num_frames"],
+            resize=options["resize"],
+        )
         pending = []
         local = range(rank, len(dataset), world)
         for i in tqdm(local, desc=f"Check {split}", unit="video", disable=rank != 0):
             relative = dataset.paths[i]
             path = root / (relative.as_posix() + ".dino.pt")
             if path.exists() and not options["overwrite"]:
-                validate_cached(path, relative, signature, dim)
+                validate_cached(path, relative, signature, dim, options["num_frames"])
             else:
                 pending.append(i)
         if pending and model is None:

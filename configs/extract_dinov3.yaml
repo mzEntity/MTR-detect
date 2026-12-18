@@ -4,6 +4,9 @@ extract:
   output_dir: /root/disk2048/cache/AIGVDBench-dinov3
   log_file: /root/workspace/outputs/extract_dinov3/extract_dinov3.log
   revision: "1"
+  sampling_fps: 8.0  # 固定从视频开头按此 FPS 采样
+  num_frames: 8  # 采样帧数；短视频重复最后一帧
+  resize: 224  # 短边缩放到此尺寸，再中心裁剪为同尺寸正方形
   sources:  # null 提取全部来源，[] 跳过此 split
     train: [real, T2V_Open-Sora]
     val: [real, T2V_Open-Sora]

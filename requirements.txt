@@ -1,0 +1,18 @@
+# Python >= 3.10; Linux is required by the extraction scripts (fcntl).
+# For GPU use, install a matching CUDA build of torch/torchvision first:
+# https://pytorch.org/get-started/locally/
+torch>=2.6,<3
+torchvision>=0.21,<1
+
+# Both DINOv3 ViT and V-JEPA 2 are available in Transformers 4.56.2.
+transformers>=4.56.2,<5
+safetensors>=0.4.3,<1
+
+# Video decoding (FFmpeg backend), image preprocessing, and configuration.
+imageio[ffmpeg]>=2.34,<3
+Pillow>=10,<13
+PyYAML>=6,<7
+
+# Training/extraction progress and ROC AUC evaluation.
+tqdm>=4.66,<5
+scikit-learn>=1.4,<2
